@@ -1,0 +1,13 @@
+{
+  "name": "spikey",
+  "private": true,
+  "scripts": {
+    "setup": "npm install --prefix Backend && npm install --prefix Frontend",
+    "dev": "concurrently --kill-others --names backend,frontend --prefix-colors yellow,cyan \"npm run dev --prefix Backend\" \"npm run dev --prefix Frontend\"",
+    "build": "npm run build --prefix Frontend",
+    "start": "concurrently --kill-others --names backend,frontend --prefix-colors yellow,cyan \"npm start --prefix Backend\" \"npm start --prefix Frontend\""
+  },
+  "devDependencies": {
+    "concurrently": "10.1.0"
+  }
+}

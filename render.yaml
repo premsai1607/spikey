@@ -1,0 +1,22 @@
+# Both apps in one free Render service, so that only the Frontend is on the internet. See "Free hosting" in Backend/README.md.
+services:
+  - type: web
+    name: spikey
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm ci --include=dev --prefix Backend && npm ci --include=dev --prefix Frontend && npm run build
+    startCommand: npm run db:deploy --prefix Backend && npx concurrently --kill-others --names backend,frontend "PORT=4000 npm start --prefix Backend" "npm start --prefix Frontend"
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 127.0.0.1
+      - key: TRUSTED_PROXIES
+        value: "1"
+      # Render asks for this one.
+      - key: DATABASE_URL
+        sync: false

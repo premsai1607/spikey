@@ -1,0 +1,399 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id              Int       @id @default(autoincrement())
+  name            String
+  /// Always stored in lower case.
+  email           String    @unique
+  /// Empty for someone who only logs in with Google.
+  passwordHash    String?   @map("password_hash")
+  /// Google's own id of the person ("sub"). An email address can move to someone else, this cannot.
+  googleId        String?   @unique @map("google_id")
+  company         String
+  website         String
+  plan            Plan      @default(free)
+  addOns          String[]  @default([]) @map("add_ons")
+  preferences     Json      @default("{}")
+  /// Helps customers in the admin panel. Given by a super admin, or by `npm run make-admin`.
+  isAdmin         Boolean   @default(false) @map("is_admin")
+  /// Also controls prices, promo codes, deletions and who is an admin. Always an admin too.
+  isSuperAdmin    Boolean   @default(false) @map("is_super_admin")
+  suspended       Boolean   @default(false)
+  /// Two-step login, for admins. The secret is only in use once `totpOn` is true, after a first correct code.
+  // shortcut: stored as it is, so someone who steals the database can make codes. Encrypt it with a key kept elsewhere when there is a place for one.
+  totpSecret      String?   @map("totp_secret")
+  totpOn          Boolean   @default(false) @map("totp_on")
+  /// The time step of the last code that was used, so that no code works twice.
+  totpStep        Int?      @map("totp_step")
+  /// Hashes of the one-time codes for when the phone is gone.
+  recoveryCodes   String[]  @default([]) @map("recovery_codes")
+  /// Set once the owner opened a link we emailed. Alerts are only emailed after that.
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  sessions      Session[]      @relation("owner")
+  viewing       Session[]      @relation("viewer")
+  auditLogs     AuditLog[]
+  workspace     Workspace?
+  competitors   Competitor[]
+  insights      Insight[]
+  agents        Agent[]
+  reports       Report[]
+  alerts        Alert[]
+  orders        Order[]
+  subscriptions Subscription[]
+  jobs          ResearchJob[]
+  emailTokens   EmailToken[]
+
+  @@map("users")
+}
+
+/// A link we emailed: to set a new password (`reset`) or to confirm the address (`verify`). Only the hash is stored.
+model EmailToken {
+  tokenHash String   @id @map("token_hash")
+  kind      String
+  userId    Int      @map("user_id")
+  /// The address it was sent to. The link stops working when the account moves to another one.
+  email     String
+  expiresAt DateTime @map("expires_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_tokens")
+}
+
+enum Plan {
+  free
+  pro
+  business
+}
+
+model Session {
+  tokenHash String   @id @map("token_hash")
+  userId    Int      @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  /// Set when an admin is using the app as this customer.
+  adminId   Int?     @map("admin_id")
+  /// The password was right, but the code is still missing. Opens nothing but the page that asks for it.
+  needsCode Boolean  @default(false) @map("needs_code")
+  user      User     @relation("owner", fields: [userId], references: [id], onDelete: Cascade)
+  admin     User?    @relation("viewer", fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// One per user: the AI-written profile, and the user's own onboarding answers.
+model Workspace {
+  userId     Int  @id @map("user_id")
+  profile    Json
+  answers    Json @default("{}")
+  comparison Json
+  team       Json
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("workspaces")
+}
+
+/// Research fields stay null until a competitor has been analysed.
+model Competitor {
+  id           Int             @id @default(autoincrement())
+  userId       Int             @map("user_id")
+  slug         String
+  name         String
+  site         String
+  type         String          @default("Direct")
+  summary      String?
+  price        String?
+  team         String?
+  funding      String?
+  overlap      Int?
+  threat       String?
+  detail       Json?
+  /// Pages the research was read from.
+  sources      String[]        @default([])
+  researchedAt DateTime?       @map("researched_at")
+  /// What the agents saw last time: { topics, facts: [{ topic, fact }] }.
+  watch        Json?
+  watchedAt    DateTime?       @map("watched_at")
+  /// Account names per platform: { youtube, instagram, x }. Null until someone, or the research, filled them in.
+  social       Json?
+  createdAt    DateTime        @default(now()) @map("created_at")
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  followers    FollowerCount[]
+
+  @@unique([userId, slug])
+  @@map("competitors")
+}
+
+/// What a platform said on one day. YouTube's rules allow keeping it for 30 days, so older rows are deleted.
+model FollowerCount {
+  id           Int        @id @default(autoincrement())
+  competitorId Int        @map("competitor_id")
+  platform     String
+  handle       String
+  count        Int
+  /// Whether an alert was made. The next change is measured from here.
+  alerted      Boolean    @default(false)
+  readAt       DateTime   @default(now()) @map("read_at")
+  competitor   Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+
+  @@index([competitorId, platform, readAt])
+  @@index([readAt])
+  @@map("follower_counts")
+}
+
+model Insight {
+  id       Int      @id @default(autoincrement())
+  userId   Int      @map("user_id")
+  type     String
+  title    String
+  text     String
+  evidence String[]
+  /// Pages that support it.
+  sources  String[] @default([])
+  impact   String
+  effort   String
+  done     Boolean  @default(false)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("insights")
+}
+
+model Agent {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  name        String
+  tracks      String[]
+  /// Competitor names.
+  competitors String[]
+  frequency   String    @default("Daily")
+  active      Boolean   @default(true)
+  /// Only in the demo data, like `detail`.
+  lastAlert   String?   @map("last_alert")
+  detail      Json?
+  /// Due at once when created: the first run records a starting point.
+  nextRunAt   DateTime  @default(now()) @map("next_run_at")
+  lastRunAt   DateTime? @map("last_run_at")
+  checks      Int       @default(0)
+  /// Why the last run was incomplete, in words fit to show.
+  lastError   String?   @map("last_error")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alerts      Alert[]
+
+  @@index([userId])
+  @@index([active, nextRunAt])
+  @@map("agents")
+}
+
+model Report {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  type      String
+  title     String
+  meta      String
+  date      String
+  isRead    Boolean   @default(false) @map("is_read")
+  content   Json?
+  /// The Monday a weekly report is for. Unique, so that nobody gets two. Empty in the demo data, like `createdAt`.
+  weekEnd   DateTime? @map("week_end")
+  createdAt DateTime? @map("created_at")
+  emailedAt DateTime? @map("emailed_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekEnd])
+  @@index([userId])
+  @@map("reports")
+}
+
+model Alert {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  /// `day` and `time` are fixed texts in the demo data. Real alerts have `createdAt`.
+  day        String    @default("")
+  time       String    @default("")
+  createdAt  DateTime? @map("created_at")
+  title      String
+  emailedAt  DateTime? @map("emailed_at")
+  /// What it was and what it is now.
+  detail     String    @default("")
+  /// The page that shows it.
+  source     String?
+  agentId    Int?      @map("agent_id")
+  agent      String
+  tag        String
+  competitor String
+  isRead     Boolean   @default(false) @map("is_read")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  madeBy     Agent?    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([agentId])
+  @@map("alerts")
+}
+
+model Order {
+  id             Int           @id @default(autoincrement())
+  /// Empty once the account is deleted. The order itself is kept for the books.
+  userId         Int?          @map("user_id")
+  plan           Plan?
+  addOns         String[]      @map("add_ons")
+  /// Whole rupees.
+  amount         Int
+  promoCode      String?       @map("promo_code")
+  /// "paid", or "test" when nobody was charged.
+  status         String
+  /// Razorpay's payment id. Unique, so that one payment is never written down twice.
+  paymentId      String?       @unique @map("payment_id")
+  subscriptionId Int?          @map("subscription_id")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("orders")
+}
+
+/// A monthly payment at Razorpay, or a pretend one in test mode. See src/services/billing.js.
+model Subscription {
+  id         Int       @id @default(autoincrement())
+  /// Empty once the account is deleted. Its charges are stopped before that.
+  userId     Int?      @map("user_id")
+  /// Razorpay's id. Starts with "test_" when nobody is charged.
+  providerId String    @unique @map("provider_id")
+  /// Empty when it is only for add-ons.
+  plan       Plan?
+  addOns     String[]  @map("add_ons")
+  /// Whole rupees a month.
+  amount     Int
+  promoCode  String?   @map("promo_code")
+  /// How many months it runs, when a promo price ends. Empty means until it is cancelled.
+  months     Int?
+  /// Razorpay's own word: created, authenticated, active, pending, halted, cancelled, completed, expired or paused.
+  status     String    @default("created")
+  paidCount  Int       @default(0) @map("paid_count")
+  startsAt   DateTime  @map("starts_at")
+  paidUntil  DateTime? @map("paid_until")
+  /// Whether the account has what this pays for right now.
+  granted    Boolean   @default(false)
+  /// When we wrote that the last month is ending.
+  remindedAt DateTime? @map("reminded_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  orders     Order[]
+
+  @@index([userId])
+  @@map("subscriptions")
+}
+
+/// Razorpay keeps a "plan" for every price. They cannot be deleted there, so each is made once.
+model ProviderPlan {
+  /// Key id, price and name.
+  key        String @id
+  providerId String @map("provider_id")
+
+  @@map("provider_plans")
+}
+
+/// One run of the AI research. `calls` counts AI requests, for the daily limit.
+model ResearchJob {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  kind       String
+  status     String    @default("running")
+  step       Int       @default(0)
+  progress   Int       @default(0)
+  calls      Int
+  error      String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+  finishedAt DateTime? @map("finished_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("research_jobs")
+}
+
+/// Prices and limits of each plan. Edited in the admin panel.
+model PlanConfig {
+  id          Plan     @id
+  /// Whole rupees a month.
+  price       Int
+  /// Empty means unlimited.
+  competitors Int?
+  agents      Int
+  /// AI requests allowed in 24 hours.
+  dailyCalls  Int      @map("daily_calls")
+  /// Extra lines on the price list. The limits above are added by the app.
+  features    String[]
+
+  @@map("plans")
+}
+
+/// The app knows what each id does, so add-ons can be edited but not invented.
+model AddOn {
+  id     String  @id
+  name   String
+  note   String
+  price  Int
+  /// Bought once, not monthly.
+  once   Boolean @default(false)
+  /// Extra AI agents it gives.
+  agents Int     @default(0)
+  active Boolean @default(true)
+
+  @@map("add_ons")
+}
+
+model Promo {
+  /// Always upper case.
+  code     String    @id
+  label    String
+  percent  Int
+  /// How many months the discount lasts.
+  months   Int
+  plans    Plan[]
+  endsAt   DateTime? @map("ends_at")
+  maxUses  Int?      @map("max_uses")
+  used     Int       @default(0)
+  active   Boolean   @default(true)
+  /// The one offer that the site advertises.
+  featured Boolean   @default(false)
+
+  @@map("promos")
+}
+
+/// Sent with the form on the contact page. Nobody checked that the email is really the sender's.
+model ContactMessage {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String
+  text      String
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("contact_messages")
+}
+
+/// What admins changed. Rows are only ever added.
+model AuditLog {
+  id           Int      @id @default(autoincrement())
+  /// Empty when it was done from the command line or by the customer, or that admin was deleted.
+  adminId      Int?     @map("admin_id")
+  action       String
+  detail       String   @default("")
+  /// The account it was about. Not a link, so that it survives a deletion.
+  targetUserId Int?     @map("target_user_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  admin        User?    @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([targetUserId])
+  @@map("audit_logs")
+}

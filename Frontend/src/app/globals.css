@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+
+  --color-brand-50: #fff8e1;
+  --color-brand-100: #ffefc2;
+  --color-brand-600: #c77700;
+  --color-accent: #fddf5c;
+  --color-ink: #141210;
+  --color-soft: #57503f;
+  --color-muted: #9a917b;
+  --color-app: #fcf9f2;
+  --color-subtle: #f3eedf;
+  --color-line: #ece5d3;
+  --color-line-strong: #d9d0ba;
+  --color-success-100: #dcfae9;
+  --color-success-600: #12b76a;
+  --color-danger-100: #ffe4e8;
+  --color-danger-600: #d92d4a;
+  --color-warning-100: #fef3c7;
+  --color-warning-600: #a16207;
+  --color-info-100: #d1e9ff;
+  --color-info-600: #2e90fa;
+
+  /* icon-only colours used in the Figma file */
+  --color-icon: #667085;
+  --color-icon-muted: #8a90a6;
+  --color-icon-active: #fabd3a;
+  --color-icon-gold: #eaa40c;
+  --color-chart: #f7a21b;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    background: var(--color-app);
+    color: var(--color-ink);
+    line-height: 1.21; /* Figma "auto" line height for Inter */
+  }
+  button:not(:disabled),
+  summary,
+  label:has(input[type="checkbox"], input[type="radio"]) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(20 18 16 / 0.55);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
